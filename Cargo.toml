@@ -1,0 +1,22 @@
+[package]
+name = "sd-image-toolkit"
+version = "0.1.0"
+edition = "2021"
+
+[dependencies]
+anyhow = "1"
+eframe = { version = "0.31", default-features = false, features = ["default_fonts", "glow", "persistence"] }
+image = { version = "0.25", default-features = false, features = ["png", "jpeg", "webp", "bmp", "tiff"] }
+rayon = "1"
+rfd = "0.15"
+sha2 = "0.10"
+ureq = { version = "3", features = ["platform-verifier"] }
+walkdir = "2"
+zip = { version = "2", default-features = false, features = ["deflate"] }
+
+[target.'cfg(windows)'.dependencies]
+windows = { version = "0.58", features = ["Win32_Foundation", "Win32_Graphics_Imaging", "Win32_System_Com"] }
+
+[profile.release]
+lto = "thin"
+strip = true
