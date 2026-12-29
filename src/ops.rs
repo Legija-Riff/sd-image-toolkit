@@ -38,7 +38,7 @@ impl Job<'_> {
 }
 
 /// All files with these endings, leaving out what lies in `skip`.
-fn files(folder: &Path, kinds: &[&str], recursive: bool, skip: Option<&Path>) -> Vec<PathBuf> {
+pub fn files(folder: &Path, kinds: &[&str], recursive: bool, skip: Option<&Path>) -> Vec<PathBuf> {
     let mut found: Vec<PathBuf> = walkdir::WalkDir::new(folder)
         .max_depth(if recursive { usize::MAX } else { 1 })
         .into_iter()
@@ -52,7 +52,7 @@ fn files(folder: &Path, kinds: &[&str], recursive: bool, skip: Option<&Path>) ->
 }
 
 /// A target that neither exists nor was given to another file of this run.
-fn free(folder: &Path, stem: &str, ext: &str, taken: &mut HashSet<String>) -> PathBuf {
+pub fn free(folder: &Path, stem: &str, ext: &str, taken: &mut HashSet<String>) -> PathBuf {
     let mut n = 0;
     loop {
         let name = if n == 0 { format!("{stem}.{ext}") } else { format!("{stem}_{n}.{ext}") };
@@ -69,7 +69,7 @@ fn stem(path: &Path) -> String {
     path.file_stem().unwrap_or_default().to_string_lossy().to_string()
 }
 
-fn name(path: &Path) -> String {
+pub fn name(path: &Path) -> String {
     path.file_name().unwrap_or_default().to_string_lossy().to_string()
 }
 
