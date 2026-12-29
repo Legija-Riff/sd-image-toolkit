@@ -27,8 +27,11 @@ struct App {
     tab: usize,
     /// Input and output folder of each tool.
     folders: [[String; 2]; 7],
-    destinations: [String; 5],
+    destinations: [String; 8],
     ocr: bool,
+    heuristics: bool,
+    online: bool,
+    openai_key: String,
     unknown: bool,
     dry_move: bool,
     results: Vec<Finding>,
@@ -57,6 +60,10 @@ impl App {
             folders: Default::default(),
             destinations: Default::default(),
             ocr: false,
+            heuristics: false,
+            online: false,
+            // Taken from the environment if set there; never saved.
+            openai_key: std::env::var("OPENAI_API_KEY").unwrap_or_default(),
             unknown: false,
             dry_move: true,
             results: Vec::new(),
@@ -86,7 +93,11 @@ impl App {
             4 => Task::LivePhoto { delete: self.delete[1] },
             _ => Task::Saturation { value: self.saturation },
         };
-        let scan = (self.tab == AI).then_some(self.ocr);
+        let scan = (self.tab == AI).then(|| origin::Options {
+            ocr: self.ocr,
+            heuristics: self.heuristics,
+            openai_key: (self.online && !self.openai_key.trim().is_empty()).then(|| self.openai_key.trim().to_string()),
+        });
         if scan.is_some() {
             self.results.clear();
             self.details = None;
@@ -109,9 +120,9 @@ impl App {
             let progress = |d, t| (shared.lock().unwrap())(Event::Progress(d, t));
             let job = Job { log: &log, progress: &progress, stop: &stop };
             let result = match scan {
-                Some(ocr) => {
+                Some(options) => {
                     let found = |f| (shared.lock().unwrap())(Event::Found(Box::new(f)));
-                    origin::scan(&input, ocr, &job, &found)
+                    origin::scan(&input, &options, &job, &found)
                 }
                 None => rayon::ThreadPoolBuilder::new()
                 .num_threads(workers)
@@ -152,21 +163,27 @@ impl App {
         });
         ui.horizontal_wrapped(|ui| {
             ui.checkbox(&mut self.ocr, "OCR for visible Grok/Qwen marks (weak evidence)");
-            ui.checkbox(&mut self.unknown, "Also move unknown images");
+            ui.checkbox(&mut self.heuristics, "Heuristic guess (\"Suspected AI\", can be wrong)");
+            ui.checkbox(&mut self.unknown, "Also move unknown files");
             ui.checkbox(&mut self.dry_move, "Dry run (preview only)");
+        });
+        ui.horizontal(|ui| {
+            ui.checkbox(&mut self.online, "Check open files with OpenAI for SynthID (uploads them)")
+                .on_hover_text("OpenAI's official check. It recognizes OpenAI images only. Only unknown and suspected files are sent.");
+            ui.add_enabled(self.online, egui::TextEdit::singleline(&mut self.openai_key).password(true).hint_text("OpenAI API key").desired_width(260.0));
         });
     }
 
     fn move_images(&mut self) {
         let plan = match origin::plan(&self.results, &self.destinations, self.unknown) {
             Ok(plan) if !plan.is_empty() => plan,
-            Ok(_) => return self.log.push("No images have a configured destination.".into()),
+            Ok(_) => return self.log.push("No files have a configured destination.".into()),
             Err(e) => return self.log.push(format!("ERROR: {e}")),
         };
         let what = if self.dry_move { "Dry run: files will NOT be changed." } else { "Files will be moved. Existing files are never overwritten." };
         let answer = rfd::MessageDialog::new()
             .set_title("Move images")
-            .set_description(format!("{} image(s). {what}", plan.len()))
+            .set_description(format!("{} file(s). {what}", plan.len()))
             .set_buttons(rfd::MessageButtons::OkCancel)
             .show();
         if answer == rfd::MessageDialogResult::Ok {
@@ -357,7 +374,7 @@ impl App {
 
 fn main() -> eframe::Result {
     let options = eframe::NativeOptions {
-        viewport: egui::ViewportBuilder::default().with_inner_size([1100.0, 820.0]).with_min_inner_size([760.0, 560.0]),
+        viewport: egui::ViewportBuilder::default().with_inner_size([1100.0, 900.0]).with_min_inner_size([760.0, 560.0]),
         ..Default::default()
     };
     eframe::run_native("SD Image Toolkit", options, Box::new(|cc| Ok(Box::new(App::new(cc)))))

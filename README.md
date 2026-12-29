@@ -11,4 +11,11 @@ Differences from the Python version:
 
 Build: `cargo build --release`. The font licences are in `assets/`; keep them with copies of the program.
 
-AI Origin sorts pictures into Gemini, ChatGPT, Grok, Qwen or Unknown by file name and embedded metadata. It cannot read SynthID, and metadata can be missing or changed. ExifTool (on PATH) and Tesseract OCR are used if installed.
+## AI Origin
+
+Sorts photos and videos into Gemini, ChatGPT, Grok, Qwen, Other AI, iPhone, Suspected AI or Unknown, in this order of evidence: iPhone camera data, file name, embedded metadata (including generator settings and Content Credentials), optional OCR, optional heuristic guess.
+
+- SynthID cannot be read locally. The optional OpenAI check uploads unknown and suspected images to OpenAI, needs an API key, and recognizes OpenAI images only.
+- The heuristic uses size and file name only. Check "Suspected AI" by eye.
+- Copies whose metadata was stripped (messengers, social media) stay Unknown.
+- An iPhone photo's `.AAE` edit file moves with it. ExifTool and Tesseract are used if installed.
