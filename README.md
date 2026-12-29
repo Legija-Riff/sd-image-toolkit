@@ -13,6 +13,8 @@ Build: `cargo build --release`. The font licences are in `assets/`; keep them wi
 
 ## AI Origin
 
+Only the destination fields that are filled are searched for and listed; with all empty, everything is. A destination for Suspected AI turns the heuristic guess on.
+
 Sorts photos and videos into Gemini, ChatGPT, Grok, Qwen, Other AI, iPhone, Suspected AI or Unknown, in this order of evidence: iPhone camera data, file name, embedded metadata (including generator settings and Content Credentials), optional OCR, optional heuristic guess.
 
 - SynthID cannot be read locally. The optional OpenAI check uploads unknown and suspected images to OpenAI, needs an API key, and recognizes OpenAI images only.

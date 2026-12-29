@@ -18,7 +18,8 @@ const KINDS: &[&str] = &["png", "jpg", "jpeg", "webp", "tif", "tiff", "bmp", "gi
 
 pub struct Options {
     pub ocr: bool,
-    pub heuristics: bool,
+    /// Destination folders by platform. Only those with one are searched for; with none, all are.
+    pub folders: [String; 8],
     /// Key for OpenAI's provenance check. Files are uploaded only if it is given.
     pub openai_key: Option<String>,
 }
@@ -397,7 +398,10 @@ fn inspect(path: PathBuf, ocr: Option<&str>, heuristics: bool) -> (Finding, Vec<
     parts.push(format!("Camera: {} {}", camera.make, camera.model));
     if !video {
         parts.extend(containers(&data));
-        parts.extend(output("exiftool", &["-json", "-G1", "-a", "-s"], &path));
+        // A camera shot is already decided, so the slow extra tool is not needed.
+        if !(camera.shot && camera.model.starts_with("iPhone")) {
+            parts.extend(output("exiftool", &["-json", "-G1", "-a", "-s"], &path));
+        }
         parts.extend(after_keywords(&data));
     }
     let metadata = parts.join("\n");
@@ -412,21 +416,28 @@ fn inspect(path: PathBuf, ocr: Option<&str>, heuristics: bool) -> (Finding, Vec<
 
 pub fn scan(source: &Path, options: &Options, job: &Job, found: &dyn Fn(Finding)) -> anyhow::Result<()> {
     anyhow::ensure!(source.is_dir(), "choose an existing source folder");
-    let program = options.ocr.then(tesseract).flatten();
-    if options.ocr && program.is_none() {
+    let any = options.folders.iter().any(|f| !f.trim().is_empty());
+    let wanted: [bool; 8] = std::array::from_fn(|n| !any || !options.folders[n].trim().is_empty());
+    let ocr = options.ocr && (wanted[2] || wanted[3]);
+    let program = ocr.then(tesseract).flatten();
+    if ocr && program.is_none() {
         (job.log)("WARNING: Tesseract is not installed, so no OCR is done.".into());
     }
-    let list = crate::ops::files(source, KINDS, true, None);
-    (job.log)(format!("Scanning {} file(s)…", list.len()));
+    let mut list = crate::ops::files(source, KINDS, true, None);
+    // What already lies in a destination inside the source is left alone.
+    let done: Vec<PathBuf> = options.folders.iter().map(|f| PathBuf::from(f.trim())).filter(|f| !f.as_os_str().is_empty() && f != source && f.starts_with(source)).collect();
+    list.retain(|p| !done.iter().any(|d| p.starts_with(d)));
+    let looking: Vec<&str> = PLATFORMS.iter().zip(wanted).filter(|(_, w)| *w).map(|(p, _)| *p).collect();
+    (job.log)(format!("Scanning {} file(s) for: {}", list.len(), if any { looking.join(", ") } else { "everything (no destination set)".into() }));
     let mut counts = [0; PLATFORMS.len()];
     let mut key = options.openai_key.as_deref();
     for (n, path) in list.iter().enumerate() {
         if job.stop.load(std::sync::atomic::Ordering::Relaxed) {
             break;
         }
-        let (mut finding, data) = inspect(path.clone(), program, options.heuristics);
+        let (mut finding, data) = inspect(path.clone(), program, wanted[SUSPECT]);
         // Only what is still open is sent away, never a recognized photo.
-        if let Some(k) = key.filter(|_| finding.platform == UNKNOWN || finding.platform == SUSPECT) {
+        if let Some(k) = key.filter(|_| wanted[1] && (finding.platform == UNKNOWN || finding.platform == SUSPECT)) {
             match ask_openai(k, path, &data) {
                 Ok(Some(why)) => (finding.platform, finding.confidence, finding.evidence) = (1, "High", why),
                 Ok(None) => {}
@@ -436,21 +447,23 @@ pub fn scan(source: &Path, options: &Options, job: &Job, found: &dyn Fn(Finding)
                 }
             }
         }
-        counts[finding.platform] += 1;
-        found(finding);
+        if wanted[finding.platform] {
+            counts[finding.platform] += 1;
+            found(finding);
+        }
         (job.progress)(n + 1, list.len());
     }
-    let summary: Vec<String> = PLATFORMS.iter().zip(counts).map(|(p, c)| format!("{p}: {c}")).collect();
+    let summary: Vec<String> = PLATFORMS.iter().zip(counts).zip(wanted).filter(|(_, w)| *w).map(|((p, c), _)| format!("{p}: {c}")).collect();
     (job.log)(format!("Scan complete: {}", summary.join(" | ")));
     Ok(())
 }
 
 /// Which files go where. Fails if a chosen folder does not exist.
-pub fn plan(results: &[Finding], folders: &[String; 8], unknown: bool) -> Result<Vec<(usize, PathBuf)>, String> {
+pub fn plan(results: &[Finding], folders: &[String; 8]) -> Result<Vec<(usize, PathBuf)>, String> {
     let mut list = Vec::new();
     for (n, f) in results.iter().enumerate() {
         let folder = folders[f.platform].trim();
-        if f.destination.is_some() || folder.is_empty() || (f.platform == UNKNOWN && !unknown) {
+        if f.destination.is_some() || folder.is_empty() {
             continue;
         }
         let folder = PathBuf::from(folder);

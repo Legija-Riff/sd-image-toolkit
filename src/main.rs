@@ -29,10 +29,8 @@ struct App {
     folders: [[String; 2]; 7],
     destinations: [String; 8],
     ocr: bool,
-    heuristics: bool,
     online: bool,
     openai_key: String,
-    unknown: bool,
     dry_move: bool,
     results: Vec<Finding>,
     details: Option<usize>,
@@ -60,11 +58,9 @@ impl App {
             folders: Default::default(),
             destinations: Default::default(),
             ocr: false,
-            heuristics: false,
             online: false,
             // Taken from the environment if set there; never saved.
             openai_key: std::env::var("OPENAI_API_KEY").unwrap_or_default(),
-            unknown: false,
             dry_move: true,
             results: Vec::new(),
             details: None,
@@ -95,7 +91,7 @@ impl App {
         };
         let scan = (self.tab == AI).then(|| origin::Options {
             ocr: self.ocr,
-            heuristics: self.heuristics,
+            folders: self.destinations.clone(),
             openai_key: (self.online && !self.openai_key.trim().is_empty()).then(|| self.openai_key.trim().to_string()),
         });
         if scan.is_some() {
@@ -155,7 +151,7 @@ impl App {
 
     fn origin_settings(&mut self, ui: &mut egui::Ui) {
         Self::folder(ui, "Source folder", &mut self.folders[AI][0]);
-        ui.label(RichText::new("Destination folders (empty: those images stay where they are)").color(theme::MUTED));
+        ui.label(RichText::new("Destination folders: only the filled ones are searched for. All empty: search for everything.").color(theme::MUTED));
         ui.columns(2, |columns| {
             for (n, (platform, value)) in PLATFORMS.iter().zip(&mut self.destinations).enumerate() {
                 Self::folder(&mut columns[n % 2], platform, value);
@@ -163,8 +159,6 @@ impl App {
         });
         ui.horizontal_wrapped(|ui| {
             ui.checkbox(&mut self.ocr, "OCR for visible Grok/Qwen marks (weak evidence)");
-            ui.checkbox(&mut self.heuristics, "Heuristic guess (\"Suspected AI\", can be wrong)");
-            ui.checkbox(&mut self.unknown, "Also move unknown files");
             ui.checkbox(&mut self.dry_move, "Dry run (preview only)");
         });
         ui.horizontal(|ui| {
@@ -175,7 +169,7 @@ impl App {
     }
 
     fn move_images(&mut self) {
-        let plan = match origin::plan(&self.results, &self.destinations, self.unknown) {
+        let plan = match origin::plan(&self.results, &self.destinations) {
             Ok(plan) if !plan.is_empty() => plan,
             Ok(_) => return self.log.push("No files have a configured destination.".into()),
             Err(e) => return self.log.push(format!("ERROR: {e}")),
